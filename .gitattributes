@@ -1,0 +1,11 @@
+# 统一 LF 入库，Windows 检出仍为 LF（避免补丁文件被 CRLF 改写）
+* text=auto eol=lf
+
+# Windows 脚本保留 CRLF 以便直接双击运行
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+
+# 二进制
+*.webm binary
+*.gif binary
+*.png binary
