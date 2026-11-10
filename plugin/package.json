@@ -1,0 +1,90 @@
+{
+  "name": "dsh-workbuddy-connect",
+  "displayName": "DSH WorkBuddy Connect (CN fix)",
+  "description": "WorkBuddy 国内版接入 DSH 的本地修复分支：在 dsh-workbuddy-connect 0.7.9 基础上，对发往国内版网关的 system/developer/assistant 消息做最小等义净化，规避 400/code 11128「Illegal API invocation from an unapproved channel / 请求被拦截，请重新发送」。",
+  "version": "0.7.9-cn.3",
+  "author": "local fork of corrinehu/dsh-workbuddy-connect",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek",
+    "workbuddy",
+    "model-provider"
+  ],
+  "type": "module",
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "bin": {
+    "dsh-workbuddy-connect-cn": "lib/bin.js"
+  },
+  "scripts": {
+    "prepack": "npm run build",
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build"
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/corrinehu/dsh-workbuddy-connect.git"
+  },
+  "homepage": "https://github.com/corrinehu/dsh-workbuddy-connect#readme",
+  "bugs": "https://github.com/corrinehu/dsh-workbuddy-connect/issues",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-locale"
+      ],
+      "platform": "web"
+    }
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.3.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.5",
+    "@deepseek-ai/dsh-attachment": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-home-paths": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-llm": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-llm-pi-ai": "0.2.1-rc.2",
+    "@deepseek-ai/dsh-settings": "0.2.1-rc.2",
+    "@deepseek-ai/schemastery": "^3.18.5",
+    "react": "^18.2.0"
+  },
+  "dshCompat": {
+    "note": "本分支实测通过的 DSH 内核版本；peerDependencies 由上游锁定",
+    "tested": [
+      "0.2.1-rc.2"
+    ],
+    "minimum": "0.2.1-rc.2"
+  }
+}
