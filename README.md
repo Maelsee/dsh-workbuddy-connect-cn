@@ -65,53 +65,81 @@ resources/node_modules/<name>/  →  打补丁的插件本体
 
 ```text
 dsh-workbuddy-connect-cn/
-├── plugin/                 打补丁的上游 0.7.9 插件包（本体）
+├── plugin/                 ★ 插件本体（安装的就是这个目录）
+│   ├── package.json        name=dsh-workbuddy-connect, version=0.8.0-cn.1
+│   ├── cordis.patch.yml
 │   └── lib/
-│       ├── index.js        上游 + CN-patch（唯一改动点，搜 `CN-patch`）
-│       ├── sanitize.mjs    ★ 净化规则（唯一事实源）
+│       ├── index.js        上游 0.7.9 + CN-strategy 接入点（搜 `CN-strategy`）
+│       ├── relocate.mjs    ★ 挪角色：把 system 指令搬进 user
+│       ├── strategy.mjs    ★ 三级降级编排
+│       ├── sanitize.mjs    旧改写规则（第 3 级兜底）
 │       └── …               上游原样
-├── scripts/install.ps1     安装 / 修复 / 回滚（含重启与 PID 校验）
+├── scripts/install.ps1     可选的一键安装/修复（Tauri + Electron）
 ├── tools/
-│   ├── payload.json        一份真实请求（系统提示 + 工具声明），排障用
-│   └── probe-*.mjs         定位 / 验证脚本（真实凭据打真实网关）
-├── docs/适配说明.md        版本适配矩阵、升级步骤、已知限制
+│   ├── payload.json        真实请求样本（系统提示 + 工具声明）
+│   ├── test-relocate.mjs   11 项单测
+│   ├── probe-compat.mjs    兼容区间验证
+│   ├── probe-strategy.mjs  端到端逐级验证
+│   └── probe-*.mjs         二分定位工具
+├── docs/
+│   ├── 适配说明.md          版本矩阵、升级步骤
+│   └── 0.8.0-开发文档.md    设计、实测记录、验收标准
 └── backup/                 manifest 原文件备份
 ```
 
 ## 3. 安装
 
-### 3.1 一键安装（两套宿主）
+> **插件本体就是 `plugin/` 这个目录**，不需要构建。安装 = 让某个 profile 依赖它。
+
+### 3.1 用 DSH 插件管理器 / CLI（推荐）
+
+`link:` 指向仓库，改动即时生效，重装不会覆盖补丁。这是本机实测通过的写法：
+
+```powershell
+# Electron 版（DSH 0.2.2-rc.1），profile 名是 desktop
+dsh plugin --profile desktop add "link:D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin"
+```
+
+或 GUI：**设置 → 插件 → 添加插件**，粘贴
+
+```text
+link:D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin
+```
+
+装完重启宿主。插件管理器的兼容判定会读 `engines.dsh`，在 0.2.1-rc.2 / 0.2.2-rc.1 上都放行。
+
+### 3.2 手工挂载（不进 profile 依赖清单）
+
+```powershell
+$plugin = 'D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin'
+$target = "$HOME\.dsh\profiles\desktop\node_modules\dsh-workbuddy-connect"
+New-Item -ItemType Junction -Path $target -Target $plugin
+```
+
+⚠️ 手工挂载**不会**把插件写进 `dsh.profile.bundles`，DSH 可能不加载它；
+要真正生效仍建议用 3.1 的 `dsh plugin add`。
+
+### 3.3 可选：一键安装脚本
 
 ```powershell
 cd D:\PtPowerProject\dsh-workbuddy-connect-cn
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Target electron
 ```
 
 | 参数 | 作用 |
 | --- | --- |
-| （无） | 同时处理 Tauri 与 Electron |
-| `-Target tauri` | 只装 Tauri（0.2.1-rc.2 那套）|
-| `-Target electron` | 只装 Electron（0.2.2-rc.1 那套）|
-| `-ElectronProfiles desktop` | Electron 侧装到哪个 profile（默认 `desktop`）|
+| `-Target electron` / `tauri` / `all` | 装哪套宿主 |
+| `-ElectronProfiles desktop` | Electron 侧装到哪个 profile |
 | `-NoRestart` | 只改文件 |
-| `-Revert` | 撤销内置注册 |
+| `-Revert` | 撤销 Tauri 内置注册 |
 
-### 3.2 两套宿主的差异（本机实测）
+### 3.4 两套宿主为什么装法不同
 
 | | Tauri（0.2.1-rc.2） | Electron（0.2.2-rc.1） |
 | --- | --- | --- |
 | 内核位置 | `%APPDATA%\dsh-tauri\dependencies\dsh` | `resources\app.asar` 内 |
-| 插件落点 | `resources\node_modules\dsh-workbuddy-connect` + `manifest.jsonc` 内置位 | `~/.dsh/profiles/desktop/node_modules/` junction |
-| 为何不同 | 启动会清 `safe` profile 的用户插件，只有内置位能存活 | 无 safe-mode 清空，按 profile 依赖安装即可 |
-
-### 3.3 手工安装（CLI / 其他 profile）
-
-```powershell
-$p = "$HOME\.dsh\profiles\<name>\node_modules\dsh-workbuddy-connect"
-New-Item -ItemType Junction -Path $p -Target D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin
-```
-
-装完重启对应宿主。
+| 插件落点 | `resources\node_modules\…` + `manifest.jsonc` 内置位 | profile 依赖（junction） |
+| 原因 | 启动会清 `safe` profile 的用户插件，只有内置位能存活 | 无 safe-mode 清空，按 profile 依赖装即可 |
 ## 4. 验证
 
 ```powershell
