@@ -1,122 +1,117 @@
-# Install / repair / revert the WorkBuddy CN (11128) fix for the DSH Tauri desktop.
-#
-#   powershell -ExecutionPolicy Bypass -File scripts/install.ps1           # install or repair
-#   powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -Revert   # undo the built-in registration
-#   ... -NoRestart                                                 # skip the host restart
-#
-# Why it is built this way:
-#   The desktop host launches the *safe* profile, and the Rust side purges "user
-#   plugins" from that profile at every start (SAFE_MODE_PLUGIN_PURGE). A normal
-#   `dsh plugin add` therefore disappears on the next launch. The only durable
-#   slot is a built-in plugin: resources/node_modules/<name> plus a plugins.built-in
-#   entry, which the app auto-installs and auto-heals on every startup.
 param(
+    [ValidateSet('all', 'tauri', 'electron')]
+    [string]$Target = 'all',
     [switch]$Revert,
     [switch]$NoRestart,
-    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot)
+    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
+    [string[]]$ElectronProfiles = @('desktop')
+)
+# Install / repair the WorkBuddy CN (11128) fix for BOTH desktop hosts.
+#
+#   powershell -ExecutionPolicy Bypass -File scripts/install.ps1                  # 两套宿主都装
+#   powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -Target electron   # 只装 Electron (DSH 0.2.2-rc.1)
+#   powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -Target tauri      # 只装 Tauri
+#   powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -Revert
+#
+# 两套宿主差异（本机实测）：
+#   Tauri     内核在 %APPDATA%\dsh-tauri\dependencies\dsh；profile 由 Rust 侧管理，
+#             启动清空 safe profile 的用户插件 → 必须走 resources 内置位。
+#   Electron  内核打包在 app.asar（0.2.2-rc.1）；profile 在 ~/.dsh/profiles/<name>，
+#             插件按 profile 依赖安装，无 safe-mode 清空。
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
+$BT       = [char]96
 $name     = 'dsh-workbuddy-connect'
-$appRes   = 'C:\Users\Maels\AppData\Local\DSH Tauri\resources'
-$resPkg   = Join-Path $appRes ("node_modules\" + $name)
-$manifest = Join-Path $appRes 'manifest.jsonc'
 $forkPkg  = Join-Path $RepoRoot 'plugin'
 $backup   = Join-Path $RepoRoot 'backup'
 $profiles = Join-Path $HOME '.dsh\profiles'
-$exe      = 'C:\Users\Maels\AppData\Local\DSH Tauri\deepseek-harness-desktop.exe'
 
-function Get-DshNodePid {
-    $proc = Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-        Where-Object { $_.CommandLine -like "*bin.js*--profile*" } |
-        Select-Object -First 1
-    if ($proc) { return $proc.ProcessId }
-    return 0
+if (-not (Test-Path $forkPkg)) { throw ('fork package missing: ' + $forkPkg) }
+$forkVersion = ([IO.File]::ReadAllText((Join-Path $forkPkg 'package.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json).version
+Write-Host ('plugin: ' + $name + '@' + $forkVersion)
+
+function Install-Tauri {
+    $appRes = 'C:\Users\Maels\AppData\Local\DSH Tauri\resources'
+    if (-not (Test-Path $appRes)) { Write-Host 'tauri: not installed, skipped'; return }
+    $resPkg   = Join-Path $appRes ('node_modules\' + $name)
+    $manifest = Join-Path $appRes 'manifest.jsonc'
+
+    if (Test-Path $resPkg) { Remove-Item $resPkg -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $resPkg | Out-Null
+    Copy-Item (Join-Path $forkPkg '*') $resPkg -Recurse -Force
+    node --check (Join-Path $resPkg 'lib\index.js')
+    if ($LASTEXITCODE -ne 0) { throw 'tauri: index.js failed node --check' }
+    Write-Host 'tauri: resources package installed'
+
+    $m = [IO.File]::ReadAllText($manifest)
+    if ($m -notmatch $name) {
+        if (-not (Test-Path $backup)) { New-Item -ItemType Directory -Force -Path $backup | Out-Null }
+        $orig = Join-Path $backup 'manifest.jsonc.orig'
+        if (-not (Test-Path $orig)) { Copy-Item $manifest $orig -Force }
+        $nl = if ($m.Contains([char]13)) { [string][char]13 + [string][char]10 } else { [string][char]10 }
+        $anchor = '    ],' + $nl + '    ' + [char]34 + 'preset' + [char]34 + ': ['
+        if (-not $m.Contains($anchor)) { throw 'tauri: manifest anchor not found' }
+        $q = [char]34
+        $entry = '      },' + $nl + '      {' + $nl +
+            '        ' + $q + 'id' + $q + ': ' + $q + 'dsh-workbuddy-connect' + $q + ',' + $nl +
+            '        ' + $q + 'spec' + $q + ': ' + $q + 'dsh-workbuddy-connect' + $q + ',' + $nl +
+            '        ' + $q + 'name' + $q + ': ' + $q + 'DSH WorkBuddy Connect' + $q + ',' + $nl +
+            '        ' + $q + 'repo' + $q + ': ' + $q + 'https://github.com/corrinehu/dsh-workbuddy-connect' + $q + $nl +
+            '      },' + $nl + '    ],' + $nl + '    ' + $q + 'preset' + $q + ': ['
+        [IO.File]::WriteAllText($manifest, $m.Replace($anchor, $entry), [Text.UTF8Encoding]::new($false))
+        Write-Host 'tauri: built-in entry added'
+    } else {
+        Write-Host 'tauri: built-in entry already present'
+    }
 }
 
-function Restart-Host {
-    $oldHost = (Get-Process -Name "deepseek-harness-desktop" -ErrorAction SilentlyContinue | Select-Object -First 1).Id
-    $oldNode = Get-DshNodePid
-    if ($oldHost) { Stop-Process -Id $oldHost -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 5
-    Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-        Where-Object { $_.CommandLine -like "*bin.js*--profile*" } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Seconds 3
-    if (-not (Test-Path $exe)) { throw "desktop exe not found: $exe" }
-    Start-Process -FilePath $exe | Out-Null
-    for ($i = 0; $i -lt 45; $i++) {
-        Start-Sleep -Seconds 2
-        $node = Get-DshNodePid
-        if ($node -ne 0 -and $node -ne $oldNode) { break }
+function Install-Electron {
+    $appRoot = 'C:\Users\Maels\AppData\Local\Programs\DeepSeek Harness'
+    if (-not (Test-Path $appRoot)) { Write-Host 'electron: not installed, skipped'; return }
+    $ver = (Get-Item (Join-Path $appRoot 'DeepSeek Harness.exe')).VersionInfo.FileVersion
+    Write-Host ('electron: desktop ' + $ver)
+
+    $linked = 0
+    # Electron 侧只装到明确指定的 profile（默认 desktop），避免误装到 tauri 等 profile。
+    foreach ($pname in $ElectronProfiles) {
+        $pdir = Join-Path $profiles $pname
+        if (-not (Test-Path $pdir)) { Write-Warning ('electron: profile ' + $pname + ' not found'); continue }
+        $target = Join-Path $pdir ('node_modules\' + $name)
+        $parent = Split-Path $target -Parent
+        if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        if (Test-Path $target) {
+            $item = Get-Item $target -Force
+            if ($item.LinkType) { $item.Delete() } else { Remove-Item $target -Recurse -Force }
+        }
+        New-Item -ItemType Junction -Path $target -Target $forkPkg | Out-Null
+        Write-Host ('electron: [' + $pname + '] linked -> ' + $forkPkg)
+        $linked += 1
     }
-    $newNode = Get-DshNodePid
-    Write-Host ("host restarted: harness node " + $oldNode + " -> " + $newNode)
-    if ($newNode -eq $oldNode) { throw "harness node PID did not change: the patch is NOT running" }
+    if ($linked -eq 0) { Write-Warning 'electron: no desktop-style profile found' }
 }
 
 if ($Revert) {
+    $appRes = 'C:\Users\Maels\AppData\Local\DSH Tauri\resources'
+    $manifest = Join-Path $appRes 'manifest.jsonc'
     if (Test-Path $manifest) {
         $text = [IO.File]::ReadAllText($manifest)
-        $pattern = "\s*,\s*\{\s*`"id`":\s*`"dsh-workbuddy-connect`"[\s\S]*?\}(?=\s*\])"
-        $stripped = [regex]::Replace($text, $pattern, "")
-        if ($stripped -ne $text) {
-            [IO.File]::WriteAllText($manifest, $stripped, [Text.UTF8Encoding]::new($false))
-            Write-Host "manifest: built-in entry removed"
-        }
+        $pattern = '\s*,\s*\{\s*' + [char]34 + 'id' + [char]34 + ':\s*' + [char]34 + 'dsh-workbuddy-connect' + [char]34 + '[\s\S]*?\}(?=\s*\])'
+        $stripped = [regex]::Replace($text, $pattern, '')
+        if ($stripped -ne $text) { [IO.File]::WriteAllText($manifest, $stripped, [Text.UTF8Encoding]::new($false)); Write-Host 'tauri: built-in entry removed' }
     }
-    if (Test-Path $resPkg) { Remove-Item $resPkg -Recurse -Force; Write-Host "resources: package removed" }
-    if (-not $NoRestart) { Restart-Host }
-    Write-Host "reverted"
+    $resPkg = Join-Path $appRes ('node_modules\' + $name)
+    if (Test-Path $resPkg) { Remove-Item $resPkg -Recurse -Force; Write-Host 'tauri: package removed' }
+    Write-Host 'reverted'
     exit 0
 }
 
-# 1. canonical fork -> app resources (what the app auto-heals from)
-if (-not (Test-Path $forkPkg)) { throw "fork package missing: $forkPkg" }
-if (Test-Path $resPkg) { Remove-Item $resPkg -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $resPkg | Out-Null
-Copy-Item (Join-Path $forkPkg "*") $resPkg -Recurse -Force
-node --check (Join-Path $resPkg "lib\index.js")
-if ($LASTEXITCODE -ne 0) { throw "patched index.js failed node --check" }
-node --check (Join-Path $resPkg "lib\sanitize.mjs")
-if ($LASTEXITCODE -ne 0) { throw "sanitize.mjs failed node --check" }
-Write-Host ("resources: " + $name + " installed")
+if ($Target -in @('all', 'tauri')) { Install-Tauri }
+if ($Target -in @('all', 'electron')) { Install-Electron }
 
-# 2. built-in registration (survives the safe-profile purge and relaunches)
-$m = [IO.File]::ReadAllText($manifest)
-if ($m -notmatch "dsh-workbuddy-connect") {
-    if (-not (Test-Path $backup)) { New-Item -ItemType Directory -Force -Path $backup | Out-Null }
-    if (-not (Test-Path (Join-Path $backup "manifest.jsonc.orig"))) {
-        Copy-Item $manifest (Join-Path $backup "manifest.jsonc.orig") -Force
-    }
-    $anchor = "    ],`r`n    `"preset`": ["
-    if ($m.Contains($anchor)) { $nlUsed = "`r`n" } else {
-        $anchor = "    ],`n    `"preset`": ["
-        if ($m.Contains($anchor)) { $nlUsed = "`n" } else { throw "manifest anchor not found; add a plugins.built-in entry manually" }
-    }
-    $entry = "      },`n      {`n" +
-        "        `"id`": `"dsh-workbuddy-connect`",`n" +
-        "        `"spec`": `"dsh-workbuddy-connect`",`n" +
-        "        `"name`": `"DSH WorkBuddy Connect`",`n" +
-        "        `"repo`": `"https://github.com/corrinehu/dsh-workbuddy-connect`"`n" +
-        "      },`n    ],`n    `"preset`": ["
-    $m = $m.Replace($anchor, $entry)
-    [IO.File]::WriteAllText($manifest, $m, [Text.UTF8Encoding]::new($false))
-    Write-Host "manifest: built-in entry added"
-} else {
-    Write-Host "manifest: built-in entry already present"
+if (-not $NoRestart) {
+    Write-Host ''
+    Write-Host 'Now restart the desktop app you want to test (this script does not kill a running host).'
 }
-
-# 3. report profile linkage
-Get-ChildItem $profiles -Directory | ForEach-Object {
-    $pkgJson = Join-Path $_.FullName "package.json"
-    if (-not (Test-Path $pkgJson)) { return }
-    if (-not ([IO.File]::ReadAllText($pkgJson) -match "dsh-workbuddy-connect")) { return }
-    $target = Join-Path $_.FullName ("node_modules\" + $name)
-    if (Test-Path $target) { Write-Host ("[" + $_.Name + "] linked -> " + $target) }
-    else { Write-Host ("[" + $_.Name + "] declared, not linked yet (the host heals it on startup)") }
-}
-
-if (-not $NoRestart) { Restart-Host }
-Write-Host "done"
+Write-Host 'done'

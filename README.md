@@ -1,17 +1,25 @@
-# dsh-workbuddy-connect-cn（Windows / DSH Tauri 分支）
+# dsh-workbuddy-connect-cn
 
-WorkBuddy **国内版**接入 DSH 的本地修复分支，解决两类问题：
+WorkBuddy **国内版**接入 DSH 的本地修复分支，解决三类问题：
 
-1. **网关 400 / code 11128**：国内版对请求文本做渠道指纹校验；
-2. **插件每次启动都消失**：DSH Tauri 桌面端以 `safe` profile 启动，启动时清空该 profile 的用户插件。
+1. **网关 400 / code 11128**：国内版对 system/assistant 文本做渠道指纹校验；
+2. **新内核算不兼容、装不上**：上游 0.7.9 把 dsh peer 钉死在 `0.2.1-rc.2`；
+3. **插件每次启动都消失**（仅 Tauri 桌面端）：`safe` profile 启动时清空用户插件。
 
 - 上游：[`corrinehu/dsh-workbuddy-connect`](https://github.com/corrinehu/dsh-workbuddy-connect) `0.7.9`（MIT）
-- 本分支版本：**`0.7.9-cn.3`**
-- 适配内核：**DSH `0.2.1-rc.2`**，详见 [docs/适配说明.md](docs/适配说明.md)
+- 本分支版本：**`0.8.0-cn.1`**
+- 适配内核：**DSH `0.2.1-rc.1` ~ `0.2.x`**（实测 `0.2.1-rc.2` 与 `0.2.2-rc.1`）
 
-> **下一版 0.8.0 已在规划**：① 用 `engines.dsh` 兼容区间解决“新内核算不兼容、装不上”；
-> ② 网关拦截改用**挪角色**策略（不再逐条猜指纹）。
-> 设计与验收见 [docs/0.8.0-开发文档.md](docs/0.8.0-开发文档.md)。
+## 0.8.0 做了什么
+
+| | 旧（0.7.9-cn.3） | 新（0.8.0-cn.1） |
+| --- | --- | --- |
+| 网关拦截 | 逐条改写触发句（规则约 1~2 周变一次） | **挪角色**：指令整体搬进 user，不猜指纹 |
+| 兼容声明 | 无 `engines.dsh`，peer 精确锁 `0.2.1-rc.2` | `engines.dsh: ">=0.2.1-rc.1 <0.3.0-0"` |
+| 失败兜底 | 无 | 三级降级：挪角色 → 打断历史 → 改写规则 |
+| 提示词保真 | 被改写 | **逐字节原文** |
+
+设计与实测见 [docs/0.8.0-开发文档.md](docs/0.8.0-开发文档.md)。
 
 ## 1. 两个故障与根因
 
@@ -72,41 +80,38 @@ dsh-workbuddy-connect-cn/
 
 ## 3. 安装
 
-### 3.1 桌面端（DSH Tauri，推荐路径）
+### 3.1 一键安装（两套宿主）
 
 ```powershell
 cd D:\PtPowerProject\dsh-workbuddy-connect-cn
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-脚本依次：同步 `plugin/` → `resources/node_modules/dsh-workbuddy-connect`、
-把 `dsh-workbuddy-connect` 补进 `resources/manifest.jsonc` 的 `built-in`、
-检查各 profile 的链接、重启桌面端并**校验 harness node 的 PID 确实变了**。
-
 | 参数 | 作用 |
 | --- | --- |
-| （无） | 安装或修复，并重启 |
-| `-NoRestart` | 只改文件，不重启 |
-| `-Revert` | 从 manifest 移除条目、删掉 resources 里的包 |
+| （无） | 同时处理 Tauri 与 Electron |
+| `-Target tauri` | 只装 Tauri（0.2.1-rc.2 那套）|
+| `-Target electron` | 只装 Electron（0.2.2-rc.1 那套）|
+| `-ElectronProfiles desktop` | Electron 侧装到哪个 profile（默认 `desktop`）|
+| `-NoRestart` | 只改文件 |
+| `-Revert` | 撤销内置注册 |
 
-> 没换 PID 就等于没换代码，症状不会有任何变化。
+### 3.2 两套宿主的差异（本机实测）
 
-### 3.2 普通 CLI / WSL（profile 内安装）
+| | Tauri（0.2.1-rc.2） | Electron（0.2.2-rc.1） |
+| --- | --- | --- |
+| 内核位置 | `%APPDATA%\dsh-tauri\dependencies\dsh` | `resources\app.asar` 内 |
+| 插件落点 | `resources\node_modules\dsh-workbuddy-connect` + `manifest.jsonc` 内置位 | `~/.dsh/profiles/desktop/node_modules/` junction |
+| 为何不同 | 启动会清 `safe` profile 的用户插件，只有内置位能存活 | 无 safe-mode 清空，按 profile 依赖安装即可 |
+
+### 3.3 手工安装（CLI / 其他 profile）
 
 ```powershell
-# Windows：装进某个 profile
-$p = "$HOME\.dsh\profiles\web\node_modules\dsh-workbuddy-connect"
-Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue
-Copy-Item .\plugin $p -Recurse
+$p = "$HOME\.dsh\profiles\<name>\node_modules\dsh-workbuddy-connect"
+New-Item -ItemType Junction -Path $p -Target D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin
 ```
 
-```bash
-# WSL/Linux：装进 dsh web 的 profile 后重启
-cp -a plugin/lib/. ~/.dsh/profiles/web/node_modules/dsh-workbuddy-connect/lib/
-```
-
-装完必须重启 DSH 进程。注意：`safe` profile 会在每次启动时清掉它（见 §1.2）。
-
+装完重启对应宿主。
 ## 4. 验证
 
 ```powershell

@@ -1,5 +1,5 @@
 import { $ as validAppVersion, A as extractDisplayErrorMessage, B as randomSentinel, C as WORKBUDDY_VARIANTS, D as WORKBUDDY_UPDATE_PATH, F as prepareCnChatBody, G as readCliVersion, H as FALLBACK_CN_APP_VERSION, I as prepareInternationalChatBody, J as WORKBUDDY_APP_VERSION_FILENAME, K as resolveChatIdentity, L as regionOf, M as normalizeCredits, N as parseModelCatalog, O as WorkBuddyUpstreamClient, P as prepareChatBody, Q as resolveAppVersion, R as PROBE_EFFORT_CANDIDATES, S as CN_VARIANT, U as chatUserAgent, V as CN_APP_VERSION_FILENAME, W as fallbackChatIdentity, X as installedAppVersion, Y as appUserAgent, Z as readBundleVersion, _ as desktopAuthCandidatesFor, a as readHostHeartbeat, b as atRestKeyProviderFor, c as WORKBUDDY_CONNECT_VERSION, d as WorkBuddyCatalog, f as WORKBUDDY_AUTH_FILENAME, g as defaultDesktopAuthPath, h as defaultDesktopAuthCandidates, i as processStartTimeMs, j as modelWithCurrentPromotion, k as classifyUpstreamError, l as FALLBACK_WORKBUDDY_AI_MODELS, m as WorkBuddyCredentialStore, n as clearHostHeartbeat, o as workbuddyHostHeartbeatPath, p as WORKBUDDY_AUTH_FILE_ENV, q as validCliVersion, r as isHeartbeatProcessAlive, s as writeHostHeartbeat, t as WORKBUDDY_HOST_HEARTBEAT_FILENAME, u as FALLBACK_WORKBUDDY_MODELS, v as parseWorkBuddyAuth, w as variantFor, x as AI_VARIANT, y as workbuddyOwnAuthPath, z as probeModel } from "./host-heartbeat-SJaZ33tR.js";
-import { sanitizeChatBodyForCn } from "./sanitize.mjs";
+import { applyCnStrategy } from "./strategy.mjs";
 import z from "@deepseek-ai/schemastery";
 import { resolveImageAttachmentAccess, resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
 import { dirname, join, resolve } from "node:path";
@@ -929,15 +929,31 @@ function createWorkBuddyShim(options) {
 			return;
 		}
 		const raw = (await readBody$1(req)).toString("utf8");
-        let prepared = prepareChatBody(raw);
-        // CN-patch: WorkBuddy (CN) rejects two DSH prompt fingerprints with 400 / 11128.
-        // Scrub system + assistant content only, and only on the CN endpoint.
-        if (regionOf(credential.domain) === "cn") {
-            prepared = sanitizeChatBodyForCn(prepared).bodyJson;
-        }
+		const basePrepared = prepareChatBody(raw);
 		const controller = new AbortController();
 		req.on("close", () => controller.abort());
-		const result = await client.chatStream(credential, prepared, controller.signal);
+		// CN-strategy: WorkBuddy (CN) fingerprints system/assistant text and answers 400 / 11128.
+		// Level 1 relocates the instructions into the first user message (no fingerprint guessing);
+		// level 2 additionally softens assistant history; level 3 is the legacy rewrite fallback.
+		// Global endpoints keep their exact upstream body.
+		let result;
+		if (regionOf(credential.domain) !== "cn") {
+			result = await client.chatStream(credential, basePrepared, controller.signal);
+		} else {
+			const ladder = [1, 2, 3];
+			for (let i = 0; i < ladder.length; i += 1) {
+				const attempt = applyCnStrategy(basePrepared, { region: "cn", level: ladder[i] });
+				result = await client.chatStream(credential, attempt.bodyJson, controller.signal);
+				if (result.ok) {
+					if (i > 0) logger?.info?.("dsh-workbuddy-connect: CN strategy level " + ladder[i] + " recovered (applied: " + (attempt.applied.join(", ") || "none") + ")");
+					break;
+				}
+				// Only a channel rejection is worth escalating; auth/credit/rate errors are terminal.
+				const rejected = result.status === 400 && result.message.includes("11128");
+				if (!rejected || i === ladder.length - 1) break;
+				logger?.warn?.("dsh-workbuddy-connect: CN strategy level " + ladder[i] + " rejected, escalating");
+			}
+		}
 		if (!result.ok) {
 			const detail = extractDisplayErrorMessage(result.message) ?? result.message.slice(0, 400);
 			const statusNote = (result.status === 401 || result.status === 403) && result.kind !== "session_dead" ? "" : ` (http ${result.status})`;

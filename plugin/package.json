@@ -1,8 +1,8 @@
 {
   "name": "dsh-workbuddy-connect",
   "displayName": "DSH WorkBuddy Connect (CN fix)",
-  "description": "WorkBuddy 国内版接入 DSH 的本地修复分支：在 dsh-workbuddy-connect 0.7.9 基础上，对发往国内版网关的 system/developer/assistant 消息做最小等义净化，规避 400/code 11128「Illegal API invocation from an unapproved channel / 请求被拦截，请重新发送」。",
-  "version": "0.7.9-cn.3",
+  "description": "WorkBuddy 国内版接入 DSH 的本地修复分支：0.8.0 起用「挪角色」替代指纹改写（不依赖网关规则），并以 engines.dsh 兼容 DSH 0.2.x 全系内核。",
+  "version": "0.8.0-cn.1",
   "author": "local fork of corrinehu/dsh-workbuddy-connect",
   "keywords": [
     "dsh-plugin",
@@ -13,6 +13,7 @@
   ],
   "type": "module",
   "engines": {
+    "dsh": ">=0.2.1-rc.1 <0.3.0-0",
     "node": "^22.19.0 || >=24.0.0"
   },
   "main": "lib/index.js",
@@ -79,12 +80,5 @@
     "@deepseek-ai/dsh-settings": "0.2.1-rc.2",
     "@deepseek-ai/schemastery": "^3.18.5",
     "react": "^18.2.0"
-  },
-  "dshCompat": {
-    "note": "本分支实测通过的 DSH 内核版本；peerDependencies 由上游锁定",
-    "tested": [
-      "0.2.1-rc.2"
-    ],
-    "minimum": "0.2.1-rc.2"
   }
 }
