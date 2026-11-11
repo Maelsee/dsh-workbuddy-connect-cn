@@ -89,7 +89,21 @@ dsh-workbuddy-connect-cn/
 
 ## 3. 安装
 
-> **插件本体就是 `plugin/` 这个目录**，不需要构建。安装 = 让某个 profile 依赖它。
+> **插件本体就是 `plugin/` 这个目录**，不需要构建，但**必须先装它自己的运行依赖**。
+
+### 3.0 前置：安装插件依赖（一次性，必做）
+
+```powershell
+cd D:\PtPowerProject\dsh-workbuddy-connect-cn
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+
+等价于 `cd plugin && pnpm install --ignore-scripts`，末尾会逐个验证裸包能否解析。
+
+> 为什么必须：`link:` 安装只会创建 junction，pnpm **不会**为它装依赖；
+> 而 Node 解析模块走的是 junction 指向的**真实路径**（仓库目录），
+> 所以漏了这步就会报 `ERR_MODULE_NOT_FOUND: @earendil-works/pi-ai`。
+
 
 ### 3.1 用 DSH 插件管理器 / CLI（推荐）
 
