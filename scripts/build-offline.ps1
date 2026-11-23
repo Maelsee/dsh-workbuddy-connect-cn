@@ -57,8 +57,13 @@ if ($LASTEXITCODE -ne 0) { throw 'index.js syntax error' }
 $zip = Join-Path $dist 'dsh-workbuddy-connect-offline.zip'
 $rootDoc = Join-Path $work '离线安装说明.md'
 Copy-Item $docSource $rootDoc -Force
+# 用 tar 而非 Compress-Archive：后者在 1.4 万个小文件上要 10+ 分钟，tar 约 7 秒。
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
-Compress-Archive -Path $pkg, $rootDoc -DestinationPath $zip -Force
+Push-Location $work
+try {
+    tar -a -cf $zip (Split-Path $pkg -Leaf) (Split-Path $rootDoc -Leaf)
+    if ($LASTEXITCODE -ne 0) { throw 'tar failed to create the archive' }
+} finally { Pop-Location }
 
 $mb = [Math]::Round((Get-Item $zip).Length / 1MB, 2)
 Write-Host ''

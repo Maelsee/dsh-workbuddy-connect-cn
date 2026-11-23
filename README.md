@@ -77,8 +77,8 @@ cd plugin; npm pack
 | 离线包 | `dist\dsh-workbuddy-connect-offline.zip` | ≈77 MB |
 | 在线包 | `plugin\dsh-workbuddy-connect-0.8.0-cn.1.tgz` | <1 MB |
 
-> ⚠️ **接收人必须先装好并登录 WorkBuddy 国内版客户端**——插件要读它的本地凭据，
-> 不像普通 API 插件填个 key 就能用。详见 `docs/接收人安装说明.md`。
+> ⚠️ **接收人必须先装好并登录 WorkBuddy 客户端**——插件要读它的本地凭据。
+> **国内版与国际版都支持**（旧名 "cn" 仅是本修复分支的标记）详见 `docs/接收人安装说明.md`。
 
 > 离线包体积大是因为 `@earendil-works/pi-ai` 带 AWS/GCP 等供应商 SDK 的传递依赖。
 
