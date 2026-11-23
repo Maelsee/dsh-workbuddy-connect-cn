@@ -1,12 +1,5 @@
-# 依赖与构建产物
 node_modules/
-dist/
-
-# 运行时数据 / 本机差异
 *.log
-payload.local.json
-backup/manifest.jsonc.orig.bak
-
-# 编辑器
-.vscode/
-.idea/
+dist/
+plugin/*.tgz
+*.zip

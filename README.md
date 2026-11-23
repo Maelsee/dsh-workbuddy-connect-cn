@@ -61,6 +61,45 @@ resources/node_modules/<name>/  →  打补丁的插件本体
 
 宿主启动时以 `link:` 装进当前 profile，依赖缺失时自愈。
 
+## 1.3 分发（给别人用）
+
+```powershell
+# 产出离线包：依赖已打包，解压即用，无需联网
+cd D:\PtPowerProject\dsh-workbuddy-connect-cn
+powershell -ExecutionPolicy Bypass -File scripts\build-offline.ps1
+
+# 产出在线包（.tgz，安装时拉依赖）
+cd plugin; npm pack
+```
+
+| 产物 | 位置 | 大小 |
+| --- | --- | --- |
+| 离线包 | `dist\dsh-workbuddy-connect-offline.zip` | ≈77 MB |
+| 在线包 | `plugin\dsh-workbuddy-connect-0.8.0-cn.1.tgz` | <1 MB |
+
+> ⚠️ **接收人必须先装好并登录 WorkBuddy 国内版客户端**——插件要读它的本地凭据，
+> 不像普通 API 插件填个 key 就能用。详见 `docs/接收人安装说明.md`。
+
+> 离线包体积大是因为 `@earendil-works/pi-ai` 带 AWS/GCP 等供应商 SDK 的传递依赖。
+
+### 验证
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
+```
+
+会依次跑：单元测试 → 兼容区间 → 网关端到端（对照应 400，三档应 ACCEPTED）。
+
+### 文档
+
+| 文档 | 读者 |
+| --- | --- |
+| `README.md`（本文件） | 维护者 |
+| `docs/接收人安装说明.md` | 使用者 |
+| `docs/离线安装说明.md` | 使用者（离线场景） |
+| `docs/适配说明.md` | 维护者（版本矩阵） |
+| `docs/0.8.0-开发文档.md` | 维护者（设计与验收） |
+
 ## 2. 目录结构
 
 ```text
