@@ -74,7 +74,7 @@ cd plugin; npm pack
 
 | 产物 | 位置 | 大小 |
 | --- | --- | --- |
-| 离线包 | `dist\dsh-workbuddy-connect-offline.zip` | ≈77 MB |
+| 离线包 | `dist\dsh-workbuddy-connect-offline.zip` | ≈21 MB（含根目录 `INSTALL.md`） |
 | 在线包 | `plugin\dsh-workbuddy-connect-0.8.0-cn.1.tgz` | <1 MB |
 
 > ⚠️ **接收人必须先装好并登录 WorkBuddy 客户端**——插件要读它的本地凭据。

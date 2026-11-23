@@ -59,11 +59,20 @@ $rootDoc = Join-Path $work '离线安装说明.md'
 Copy-Item $docSource $rootDoc -Force
 # 用 tar 而非 Compress-Archive：后者在 1.4 万个小文件上要 10+ 分钟，tar 约 7 秒。
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
-Push-Location $work
+# 用 .NET ZipFile：tar 在中文 Windows 上按 GBK 写文件名，解压会乱码；
+# Compress-Archive 在 1.4 万小文件上要 10+ 分钟。ZipFile 兼顾速度与 UTF-8 文件名。
+# 说明文件统一用 ASCII 名 INSTALL.md / INSTALL.zh.md，避免跨工具编码问题。
+Remove-Item $zip -Force -ErrorAction SilentlyContinue
+Copy-Item $docSource (Join-Path $pkg 'INSTALL.md') -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
 try {
-    tar -a -cf $zip (Split-Path $pkg -Leaf) (Split-Path $rootDoc -Leaf)
-    if ($LASTEXITCODE -ne 0) { throw 'tar failed to create the archive' }
-} finally { Pop-Location }
+    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $docSource, 'INSTALL.md', [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    Get-ChildItem $pkg -Recurse -File -Force | ForEach-Object {
+        $rel = $_.FullName.Substring($work.Length + 1)
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $rel, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+} finally { $archive.Dispose() }
 
 $mb = [Math]::Round((Get-Item $zip).Length / 1MB, 2)
 Write-Host ''
