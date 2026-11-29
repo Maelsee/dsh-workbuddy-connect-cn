@@ -65,7 +65,7 @@ resources/node_modules/<name>/  →  打补丁的插件本体
 
 ```powershell
 # 产出离线包：依赖已打包，解压即用，无需联网
-cd D:\PtPowerProject\dsh-workbuddy-connect-cn
+cd <repo>
 powershell -ExecutionPolicy Bypass -File scripts\build-offline.ps1
 
 # 产出在线包（.tgz，安装时拉依赖）
@@ -129,11 +129,13 @@ dsh-workbuddy-connect-cn/
 ## 3. 安装
 
 > **插件本体就是 `plugin/` 这个目录**，不需要构建，但**必须先装它自己的运行依赖**。
+>
+> 下文命令里的 `<repo>` 指本仓库在你机器上的绝对路径，例如 `C:\Users\me\dsh-workbuddy-connect-cn`。
 
 ### 3.0 前置：安装插件依赖（一次性，必做）
 
 ```powershell
-cd D:\PtPowerProject\dsh-workbuddy-connect-cn
+cd <repo>
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 ```
 
@@ -150,13 +152,13 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 
 ```powershell
 # Electron 版（DSH 0.2.2-rc.1），profile 名是 desktop
-dsh plugin --profile desktop add "link:D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin"
+dsh plugin --profile desktop add "link:<repo>\plugin"
 ```
 
 或 GUI：**设置 → 插件 → 添加插件**，粘贴
 
 ```text
-link:D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin
+link:<repo>\plugin
 ```
 
 装完重启宿主。插件管理器的兼容判定会读 `engines.dsh`，在 0.2.1-rc.2 / 0.2.2-rc.1 上都放行。
@@ -164,7 +166,7 @@ link:D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin
 ### 3.2 手工挂载（不进 profile 依赖清单）
 
 ```powershell
-$plugin = 'D:\PtPowerProject\dsh-workbuddy-connect-cn\plugin'
+$plugin = '<repo>\plugin'
 $target = "$HOME\.dsh\profiles\desktop\node_modules\dsh-workbuddy-connect"
 New-Item -ItemType Junction -Path $target -Target $plugin
 ```
@@ -175,7 +177,7 @@ New-Item -ItemType Junction -Path $target -Target $plugin
 ### 3.3 可选：一键安装脚本
 
 ```powershell
-cd D:\PtPowerProject\dsh-workbuddy-connect-cn
+cd <repo>
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Target electron
 ```
 
@@ -198,7 +200,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Target electron
 ```powershell
 # 用真实凭据 + 真实系统提示打真实网关：
 # 期望 控制组 REJECTED 400/11128，净化后 ACCEPTED
-$env:WORKBUDDY_ELECTRON_BIN='D:\Programs\WorkBuddyCN\WorkBuddy.exe'
+$env:WORKBUDDY_ELECTRON_BIN="$env:LOCALAPPDATA\Programs\WorkBuddyCN\WorkBuddy.exe"
 node tools\probe-verify.mjs
 ```
 
