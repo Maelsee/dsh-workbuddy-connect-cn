@@ -2915,7 +2915,10 @@ function parseWindowsUninstallJson(output) {
 			return this.explicitPath;
 		}
 		if (this.discovery === "none") throw new WorkBuddyElectronPathError("electron-binary-unavailable", `no ${this.product.productName} Electron binary is configured for this platform; set ${this.product.envVar} to the app's Electron binary`);
-		if (this.defaultPath !== void 0 && isExecutable(this.defaultPath)) return this.defaultPath;
+		if (this.defaultPath !== void 0 && isExecutable(this.defaultPath)) {
+			const versioned = this.product.windows === void 0 ? void 0 : versionedAppElectronPath(dirname(this.defaultPath), this.product.windows.exeBasename, this.platform);
+			return versioned ?? this.defaultPath;
+		}
 		if (this.discoveredPath !== void 0) {
 			if (isExecutable(this.discoveredPath)) return this.discoveredPath;
 			this.discoveredPath = void 0;
@@ -3026,13 +3029,14 @@ function parseWindowsUninstallJson(output) {
 			const seen = /* @__PURE__ */ new Map();
 			const rejected = [];
 			for (const candidate of new Set(candidates)) {
-				const inspection = inspectWindowsElectronCandidate(candidate, this.platform, this.product.windows.exeBasename);
+				const expanded = this.product.windows === void 0 ? candidate : (versionedAppElectronPath(dirname(candidate), this.product.windows.exeBasename, this.platform) ?? candidate);
+				const inspection = inspectWindowsElectronCandidate(expanded, this.platform, this.product.windows.exeBasename);
 				if (inspection === "unresolved") {
 					unresolved = true;
 					continue;
 				}
 				if (inspection === void 0) {
-					rejected.push(candidate);
+					rejected.push(expanded);
 					continue;
 				}
 				seen.set(inspection.identity, inspection.electronPath);
@@ -3175,7 +3179,9 @@ function parseWindowsDisplayIcon(value) {
 * checking.
 */
 function inspectWindowsElectronCandidate(electronPath, platform, exeBasename) {
-	if (platform !== "win32" || basename(electronPath).toLowerCase() !== exeBasename) return void 0;
+	if (platform !== "win32") return void 0;
+	const candidateName = basename(electronPath).toLowerCase();
+	if (candidateName !== exeBasename && candidateName !== versionedExeBasename(exeBasename)) return void 0;
 	let binaryStat;
 	try {
 		binaryStat = statSync(electronPath);
@@ -3211,6 +3217,65 @@ function inspectWindowsElectronCandidate(electronPath, platform, exeBasename) {
 		electronPath,
 		identity: platform === "win32" ? identity.toLowerCase() : identity
 	};
+}
+/**
+* The 5.12+ per-version Electron binary name for a launcher name
+* (`workbuddy.exe` -> `workbuddy-app.exe`).
+*/
+function versionedExeBasename(exeBasename) {
+	return exeBasename.replace(/\.exe$/u, "") + "-app.exe";
+}
+/** Order version directory names numerically so the newest install wins. */
+function compareVersionNames(left, right) {
+	const a = left.split(/[.-]/u).map((part) => Number.parseInt(part, 10));
+	const b = right.split(/[.-]/u).map((part) => Number.parseInt(part, 10));
+	const length = Math.max(a.length, b.length);
+	for (let index = 0; index < length; index += 1) {
+		const x = a[index] ?? 0;
+		const y = b[index] ?? 0;
+		if (Number.isNaN(x) || Number.isNaN(y)) return left.localeCompare(right);
+		if (x !== y) return x - y;
+	}
+	return left.localeCompare(right);
+}
+/**
+* The Electron binary inside a 5.12+ "versions" install, when present.
+*
+* WorkBuddy 5.12 restructured the Windows install: the exe beside `versions`
+* is a launcher that only logs and spawns a child, while the real Electron
+* binary lives in `versions/<version>/<name>-app.exe`. Running the launcher
+* with ELECTRON_RUN_AS_NODE prints activation-log lines instead of the
+* at-rest payload, so the versioned binary must win whenever it is readable.
+*/
+function versionedAppElectronPath(installRoot, exeBasename, platform) {
+	if (platform !== "win32") return void 0;
+	let entries;
+	try {
+		entries = readdirSync(join(installRoot, "versions"), { withFileTypes: true });
+	} catch {
+		return void 0;
+	}
+	const appBasename = versionedExeBasename(exeBasename);
+	const versions = entries
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => entry.name)
+		.sort(compareVersionNames)
+		.reverse();
+	for (const version of versions) {
+		const directory = join(installRoot, "versions", version);
+		let files;
+		try {
+			files = readdirSync(directory, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		const match = files.find((entry) => entry.isFile() && entry.name.toLowerCase() === appBasename);
+		if (match === void 0) continue;
+		const inspection = inspectWindowsElectronCandidate(join(directory, match.name), platform, exeBasename);
+		if (inspection === void 0 || inspection === "unresolved") continue;
+		return inspection.electronPath;
+	}
+	return void 0;
 }
 /** Whether a path exists and is executable; never throws. */
 function isExecutable(path) {

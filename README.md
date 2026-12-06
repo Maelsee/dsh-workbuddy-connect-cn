@@ -7,12 +7,12 @@ WorkBuddy **国内版**接入 DSH 的本地修复分支，解决三类问题：
 3. **插件每次启动都消失**（仅 Tauri 桌面端）：`safe` profile 启动时清空用户插件。
 
 - 上游：[`corrinehu/dsh-workbuddy-connect`](https://github.com/corrinehu/dsh-workbuddy-connect) `0.7.9`（MIT）
-- 本分支版本：**`0.8.0-cn.1`**
+- 本分支版本：**`0.8.0-cn.2`**
 - 适配内核：**DSH `0.2.1-rc.1` ~ `0.2.x`**（实测 `0.2.1-rc.2` 与 `0.2.2-rc.1`）
 
 ## 0.8.0 做了什么
 
-| | 旧（0.7.9-cn.3） | 新（0.8.0-cn.1） |
+| | 旧（0.7.9-cn.3） | 新（0.8.0-cn.2） |
 | --- | --- | --- |
 | 网关拦截 | 逐条改写触发句（规则约 1~2 周变一次） | **挪角色**：指令整体搬进 user，不猜指纹 |
 | 兼容声明 | 无 `engines.dsh`，peer 精确锁 `0.2.1-rc.2` | `engines.dsh: ">=0.2.1-rc.1 <0.3.0-0"` |
@@ -75,7 +75,7 @@ cd plugin; npm pack
 | 产物 | 位置 | 大小 |
 | --- | --- | --- |
 | 离线包 | `dist\dsh-workbuddy-connect-offline.zip` | ≈21 MB（含根目录 `INSTALL.md`） |
-| 在线包 | `plugin\dsh-workbuddy-connect-0.8.0-cn.1.tgz` | <1 MB |
+| 在线包 | `plugin\dsh-workbuddy-connect-0.8.0-cn.2.tgz` | <1 MB |
 
 > ⚠️ **接收人必须先装好并登录 WorkBuddy 客户端**——插件要读它的本地凭据。
 > **国内版与国际版都支持**（旧名 "cn" 仅是本修复分支的标记）详见 `docs/接收人安装说明.md`。
@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
 ```text
 dsh-workbuddy-connect-cn/
 ├── plugin/                 ★ 插件本体（安装的就是这个目录）
-│   ├── package.json        name=dsh-workbuddy-connect, version=0.8.0-cn.1
+│   ├── package.json        name=dsh-workbuddy-connect, version=0.8.0-cn.2
 │   ├── cordis.patch.yml
 │   └── lib/
 │       ├── index.js        上游 0.7.9 + CN-strategy 接入点（搜 `CN-strategy`）
@@ -222,6 +222,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 | 还是 400 | 网关新增指纹 | `tools\payload.json` + `probe-*.mjs` 二分定位，补进 `RULES` |
 | 改了没反应 | 跑的还是旧进程 | 核对 harness node 启动时间；让 `install.ps1` 重启 |
 | 单轮正常、多轮 400 | assistant 历史复述触发句 | 确认净化含 assistant（本分支已含） |
+| 提示「未登录」、WorkBuddy 模型分组消失 | WorkBuddy 5.12 起把 Electron 本体挪进 `versions\<版本>\<name>-app.exe`，根目录 exe 变成启动器 | 升到 `0.8.0-cn.2` 自动探测版本目录；应急可设 `WORKBUDDY_ELECTRON_BIN` |
 
 ## 7. 与 WSL 分支的关系
 
